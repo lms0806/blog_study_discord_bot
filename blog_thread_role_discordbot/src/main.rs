@@ -236,11 +236,13 @@ async fn run_weekly_task(ctx: Context, guild_id: GuildId, channel_id: ChannelId)
     }
 }
 
-/// 월요일 기준으로,
+/// 월요일 기준으로 아래에 해당하는 유저를 태그해서 알려준다.
+///
 /// - 월요일 00:00까지 한 번도 작성하지 않은 유저: 결석(경고)
 /// - 월요일 00:00~09:00 사이에 처음 작성한 유저: 지각
-/// 를 태그해서 알려준다.
+///
 /// `post_channel_id`: 경고/지각 안내를 올릴 채널(부모 텍스트 채널).
+///
 /// `message_source_thread_id`: 출석·지각 판정에 사용할 메시지를 읽어올 스레드(가장 최근에 생성된 스레드).
 async fn check_inactive_users(
     ctx: &Context,
