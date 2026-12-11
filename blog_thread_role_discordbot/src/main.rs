@@ -26,6 +26,41 @@ struct Handler {
     started: Arc<AtomicBool>,
 }
 
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Attendance {
+    Present,
+    Late,
+    Absent,
+}
+
+fn attendance(
+    first_message: Option<DateTime<Utc>>,
+    monday_midnight: DateTime<Utc>,
+    monday_nine: DateTime<Utc>,
+) -> Attendance {
+    match first_message {
+        Some(time) if time < monday_midnight => Attendance::Present,
+        Some(time) if time <= monday_nine => Attendance::Late,
+        _ => Attendance::Absent,
+    }
+}
+
+fn record_first_message(
+    times: &mut HashMap<serenity::model::id::UserId, DateTime<Utc>>,
+    message: &Message,
+) {
+    if !message.author.bot {
+        let time = message.timestamp.to_utc();
+        let entry = times.entry(message.author.id).or_insert(time);
+        if time < *entry {
+            *entry = time;
+        }
+    }
+}
+
 /// 한국 시간대(KST, UTC+9) 오프셋
 fn kst_offset() -> FixedOffset {
     FixedOffset::east_opt(9 * 60 * 60).expect("UTC+9 오프셋 생성 실패")
@@ -330,16 +365,7 @@ async fn check_inactive_users(
                 continue;
             }
 
-            if !msg.author.bot {
-                let msg_time = msg.timestamp.to_utc();
-                let entry = first_message_times
-                    .entry(msg.author.id)
-                    .or_insert(msg_time);
-
-                if msg_time < *entry {
-                    *entry = msg_time;
-                }
-            }
+            record_first_message(&mut first_message_times, msg);
         }
 
         before = messages.last().map(|m| m.id);
@@ -353,23 +379,14 @@ async fn check_inactive_users(
     let mut late = Vec::new(); // 이번주 월요일 00:00~09:00 첫 작성 (지각)
 
     for member in target_members {
-        if let Some(first_ts) = first_message_times.get(&member.user.id) {
-            // 지난주 월요일 09:00 ~ 이번주 월요일 00:00 전에 작성한 경우 → 정상 참여로 간주
-            if *first_ts < this_monday_midnight_utc {
-                continue;
-            }
-
-            // 이번주 월요일 00:00 ~ 09:00 사이에 처음 작성 → 지각
-            if *first_ts >= this_monday_midnight_utc && *first_ts <= this_monday_9_utc {
-                late.push(member);
-            } else {
-                // 그 외 (예: 이번주 월요일 09:00 이후에 처음 작성) → 이번 체크 기준에서는
-                // "이번주 월요일 09시까지 작성하지 않음"이므로 경고
-                warn.push(member);
-            }
-        } else {
-            // 지난주 월요일 09:00 ~ 이번주 월요일 09:00까지 메시지가 전혀 없음 → 경고
-            warn.push(member);
+        match attendance(
+            first_message_times.get(&member.user.id).copied(),
+            this_monday_midnight_utc,
+            this_monday_9_utc,
+        ) {
+            Attendance::Present => {}
+            Attendance::Late => late.push(member),
+            Attendance::Absent => warn.push(member),
         }
     }
 
